@@ -98,10 +98,22 @@ input[type=search]{width:190px}
 label.f{color:var(--dim);font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
 .note{color:var(--dim);font-size:12.5px;margin:10px 0 0}
 /* bracket */
-.br{display:flex;gap:24px;overflow-x:auto;padding-bottom:6px}
-.rnd{min-width:228px;display:flex;flex-direction:column;gap:10px}
-.rnd h3{margin-bottom:2px}
-.rnd .col{display:flex;flex-direction:column;justify-content:space-around;gap:10px;flex:1}
+.br-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.br-head h3{font:600 19px var(--display);color:var(--tx);margin:0;padding:0;border:0}
+.br-controls{display:flex;gap:4px}
+.br-controls button{font:600 13px var(--sans);background:var(--panel);border:1px solid var(--line2);color:var(--tx);min-width:34px;height:34px;padding:0 8px;border-radius:3px;cursor:pointer}
+.br-controls button:hover:enabled{border-color:var(--acc);color:var(--acc)}
+.br-controls button:disabled{color:var(--dim2);cursor:default}
+.br{display:flex;gap:16px;overflow-x:auto;overflow-y:hidden;align-items:flex-start;scroll-snap-type:x mandatory;scrollbar-color:var(--dim2) var(--panel);padding-bottom:8px}
+.rnd{flex:0 0 var(--column);min-width:0;scroll-snap-align:start}
+.rnd h3{color:var(--dim);font-size:14px}
+.rnd:last-child h3{color:var(--acc);border-color:var(--acc)}
+.rnd .col{display:grid;gap:8px}
+.br .ser .ft{color:var(--dim)}
+.br .ser:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.br .pending{cursor:default}
+.br .pending:hover{border-color:var(--line)}
+@media(max-width:480px){.br-controls button{padding:0 6px;height:38px}.br-head h3{font-size:17px}}
 .ser{background:var(--panel);border:1px solid var(--line);border-radius:2px;overflow:hidden;cursor:pointer;transition:border-color .12s}
 .ser:hover{border-color:var(--acc)}
 .ser .row{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;gap:8px}
@@ -149,6 +161,7 @@ footer{color:var(--dim2);font-size:12px;padding:20px 0;border-top:1px solid var(
 .roster-head h3{margin:0}
 .multi{background:var(--acc);color:var(--acc-ink);padding:7px 12px;border-radius:4px;font-weight:600;font-size:13px;text-decoration:none}
 .multi:hover{filter:brightness(1.1);color:var(--acc-ink)}
+@media(max-width:370px){.top{gap:4px}.top .brand{font-size:16px;letter-spacing:0}.top .tbtn{padding:5px 7px}}
 </style>
 </head>
 <body>
@@ -177,9 +190,9 @@ footer{color:var(--dim2);font-size:12px;padding:20px 0;border-top:1px solid var(
 
 <section id="s-chave">
  <h2>Chaveamento <small>Classificatória online, eliminação dupla, MD3</small></h2>
- <h3>Chave superior</h3><div class="br mb" id="upper"></div>
- <h3>Chave inferior</h3><div class="br" id="lower"></div>
- <p class="note">Passe o mouse num time para ver o caminho dele. Clique numa série para ver os jogos. Rodadas seguintes aparecem quando o Battlefy define os confrontos.</p>
+ <div class="br-head"><h3 id="upper-title">Chave superior</h3></div><div class="br mb" id="upper" aria-labelledby="upper-title" role="region"></div>
+ <div class="br-head"><h3 id="lower-title">Chave inferior</h3></div><div class="br" id="lower" aria-labelledby="lower-title" role="region"></div>
+ <p class="note">Selecione uma série concluída para ver os jogos. As duas chaves podem ser roladas separadamente.</p>
 </section>
 
 <section id="s-times">
@@ -359,12 +372,72 @@ function serCard(s){
   const row=(t,sc,w)=>`<div class="row ${s.winner?(w?"win":"los"):""}" data-t="${esc(t)}"><span class="nm">${esc(t)}</span><span class="sc">${s.done||s.live?sc:"-"}</span></div>`;
   const st=s.wo?'<span class="chip">W.O.</span>':s.live?'<span class="chip live">Em andamento</span>':s.done?`${s.games.length} jogos`:"A jogar";
   const dt=s.games.length?s.games[0].date.split(" ")[0]:"";
-  return `<div class="ser" data-s="${esc(s.id)}" data-teams="${esc(s.top)}|${esc(s.bot)}">${row(s.top,s.ts,s.winner===s.top)}${row(s.bot,s.bs,s.winner===s.bot)}<div class="ft"><span>${st}</span><span>${dt}</span></div></div>`;}
+  return `<div class="ser${s.games.length?"":" pending"}" ${s.games.length?'role="button" tabindex="0"':""} data-s="${esc(s.id)}" data-teams="${esc(s.top)}|${esc(s.bot)}">${row(s.top,s.ts,s.winner===s.top)}${row(s.bot,s.bs,s.winner===s.bot)}<div class="ft"><span>${st}</span><span>${dt}</span></div></div>`;}
 function bracket(el,side){const rounds=[...new Set(S.filter(s=>s.side===side).map(s=>s.round))].sort((a,b)=>+a.slice(1)-+b.slice(1));
   el.innerHTML=rounds.map(r=>`<div class="rnd"><h3>Rodada ${r.slice(1)}</h3><div class="col">${S.filter(s=>s.side===side&&s.round===r).map(serCard).join("")}</div></div>`).join("");}
+function roundNavigation(el){
+  const columns=[...el.children], last=columns.length-1;
+  const controls=document.createElement("div");
+  controls.className="br-controls";
+  el.previousElementSibling.append(controls);
+  let step=0, end=0, index=last, initialized=false;
+  function go(target){
+    index=Math.max(0,Math.min(end,target));
+    el.scrollLeft=index*step;
+    sync();
+  }
+  function button(text,label,target){
+    const b=document.createElement("button");
+    b.textContent=text;
+    b.setAttribute("aria-label",label);
+    b.setAttribute("aria-controls",el.id);
+    b.onclick=()=>go(target());
+    controls.append(b);
+    return b;
+  }
+  const first=button("Início","Primeira rodada",()=>0);
+  const prev=button("←","Rodada anterior",()=>index-1);
+  const next=button("→","Rodada seguinte",()=>index+1);
+  const recent=button("Recentes","Rodadas mais recentes",()=>end);
+  function sync(){
+    if(!el.clientWidth||!step)return;
+    index=Math.round(el.scrollLeft/step);
+    first.disabled=prev.disabled=index===0;
+    recent.disabled=next.disabled=index===end;
+    const visible=columns.filter((col,i)=>i*step<el.scrollLeft+el.clientWidth-1 && i*step+col.offsetWidth>el.scrollLeft+1);
+    const height=Math.max(...visible.map(col=>col.offsetHeight));
+    const chrome=el.offsetHeight-el.clientHeight;
+    el.style.height=(height+chrome+10)+"px";
+  }
+  function layout(){
+    if(!el.clientWidth)return;
+    const tail=!initialized||index===end;
+    const gap=parseFloat(getComputedStyle(el).columnGap);
+    const count=Math.min(4,columns.length,Math.max(1,Math.floor((el.clientWidth+gap)/(235+gap))));
+    step=(el.clientWidth+gap)/count;
+    end=columns.length-count;
+    el.style.setProperty("--column",(step-gap)+"px");
+    controls.style.display=end?"flex":"none";
+    initialized=true;
+    go(tail?end:index);
+  }
+  el.addEventListener("scroll",sync,{passive:true});
+  let width=0;
+  const observer=new ResizeObserver(([entry])=>{
+    if(width!==entry.contentRect.width){
+      width=entry.contentRect.width;
+      layout();
+    }
+  });
+  observer.observe(el.parentElement);
+  document.fonts.ready.then(layout);
+  return layout;
+}
 bracket($("#upper"),"Upper");bracket($("#lower"),"Lower");
+const layouts=[$("#upper"),$("#lower")].map(roundNavigation);
 $$(".ser").forEach(c=>{
-  c.querySelectorAll(".row").forEach(r=>{r.onmouseenter=()=>{const t=r.dataset.t;$$(".ser").forEach(x=>{const has=x.dataset.teams.split("|").includes(t);x.classList.toggle("dimmed",!has);
+  c.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();c.click();}};
+  c.querySelectorAll(".row").forEach(r=>{if(r.dataset.t==="A definir")return;r.onmouseenter=()=>{const t=r.dataset.t;$$(".ser").forEach(x=>{const has=x.dataset.teams.split("|").includes(t);x.classList.toggle("dimmed",!has);
     x.querySelectorAll(".row").forEach(y=>y.classList.toggle("hl",y.dataset.t===t));});};});
   c.onmouseleave=()=>$$(".ser").forEach(x=>{x.classList.remove("dimmed");x.querySelectorAll(".row").forEach(y=>y.classList.remove("hl"));});
   c.onclick=()=>{const s=SBY[c.dataset.s];if(!s.games.length)return;gst.team=s.top;gst.phase="";$("#gteam").value=s.top;renderGames();location.hash="partidas";
@@ -446,6 +519,7 @@ function route(){let h=location.hash.slice(1)||"visao";let sec=h;
   if(!$("#s-"+sec)){sec="visao";}
   $$("section").forEach(s=>s.classList.toggle("on",s.id==="s-"+sec));
   $$("nav a").forEach(a=>a.classList.toggle("on",a.dataset.s===(sec==="time"?"times":sec)));
+  if(sec==="chave")layouts.forEach(layout=>layout());
   tip.style.display="none";window.scrollTo(0,0);}
 addEventListener("hashchange",route);route();
 const setTheme=t=>{document.documentElement.dataset.theme=t;try{localStorage.setItem("theme",t)}catch(e){}};
